@@ -19,7 +19,6 @@ function RootStack() {
         <Stack.Screen name="login" />
         <Stack.Screen name="vendor-select" />
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="notifications" />
         <Stack.Screen name="help-support" />
         <Stack.Screen name="about" />
         <Stack.Screen name="job-provider-dashboard" />

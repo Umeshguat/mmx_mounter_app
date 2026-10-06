@@ -7,12 +7,11 @@ import { useTheme } from '../context/ThemeContext';
 import { spacing } from '../theme/spacing';
 import type { ThemeColors } from '../theme/colors';
 import { StatCard } from '../components/StatCard';
-import { Badge } from '../components/Badge';
 import { SidebarMenu } from '../components/SidebarMenu';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { ScreenGradient } from '../components/ScreenGradient';
 import { useApp } from '../context/AppContext';
-import { getMonitorDashboard, getMonitorUploadedPhotos, getMonitorWorklist } from '../services/api';
+import { getMonitorDashboard, getMonitorWorklist } from '../services/api';
 
 const HEADER_CONTENT_HEIGHT = 56;
 
@@ -41,9 +40,7 @@ export default function MonitorDashboard() {
   const startDate = DEFAULT_START_DATE;
   const endDate = useMemo(() => new Date(), []);
   const [todayCount, setTodayCount] = useState(0);
-  const [pendingCount, setPendingCount] = useState(0);
   const [worklistCount, setWorklistCount] = useState(0);
-  const [uploadedPhotoCount, setUploadedPhotoCount] = useState(0);
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState<string | null>(null);
 
@@ -57,24 +54,19 @@ export default function MonitorDashboard() {
       Promise.allSettled([
         getMonitorDashboard(),
         getMonitorWorklist(1, '', toApiDate(startDate), toApiDate(endDate)),
-        getMonitorUploadedPhotos(toApiDate(startDate), toApiDate(endDate)),
       ])
-        .then(([dashboard, worklist, photos]) => {
+        .then(([dashboard, worklist]) => {
           if (dashboard.status === 'fulfilled') {
             setTodayCount(dashboard.value.todayCount);
-            setPendingCount(dashboard.value.pendingCount);
           }
           if (worklist.status === 'fulfilled') {
             setWorklistCount(worklist.value.count);
           }
-          if (photos.status === 'fulfilled') {
-            setUploadedPhotoCount(photos.value.reduce((sum, task) => sum + task.photos.length, 0));
-          }
-          const firstError = [dashboard, worklist, photos].find(
+          const firstError = [dashboard, worklist].find(
             (r): r is PromiseRejectedResult => r.status === 'rejected'
           );
           setStatsError(
-            dashboard.status === 'rejected' && worklist.status === 'rejected' && photos.status === 'rejected'
+            dashboard.status === 'rejected' && worklist.status === 'rejected'
               ? firstError?.reason instanceof Error
                 ? firstError.reason.message
                 : 'Could not load dashboard.'
@@ -93,12 +85,6 @@ export default function MonitorDashboard() {
             <Pressable onPress={() => setSidebarOpen(true)} hitSlop={10} style={styles.topBarLeft}>
               <Ionicons name="menu" size={26} color={colors.onBackgroundIcon} />
               <Text style={styles.platformName}>My MediaXchange</Text>
-            </Pressable>
-            <Pressable onPress={() => router.push('/notifications')} hitSlop={10}>
-              <Ionicons name="notifications" size={26} color={colors.onBackgroundIcon} />
-              <View style={styles.notifDot}>
-                <Badge variant="dot" tone="red" size={8} />
-              </View>
             </Pressable>
           </View>
 
@@ -130,19 +116,6 @@ export default function MonitorDashboard() {
                   }
                 />
                 <StatCard
-                  label="Pending"
-                  value={pendingCount}
-                  icon="hourglass-outline"
-                  background={colors.cardOrange}
-                  iconColor={colors.cardOrangeIcon}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/monitor-worklist',
-                      params: { type: 'pending', label: 'Pending' },
-                    })
-                  }
-                />
-                <StatCard
                   label="Worklist"
                   value={worklistCount}
                   icon="list-outline"
@@ -154,14 +127,6 @@ export default function MonitorDashboard() {
                       params: { startDate: toApiDate(startDate), endDate: toApiDate(endDate) },
                     })
                   }
-                />
-                <StatCard
-                  label="Uploaded Photos"
-                  value={uploadedPhotoCount}
-                  icon="images-outline"
-                  background={colors.cardGreen}
-                  iconColor={colors.cardGreenIcon}
-                  onPress={() => router.push('/monitor-uploaded-photos')}
                 />
               </View>
             )}
@@ -207,11 +172,6 @@ function createStyles(colors: ThemeColors) {
       fontSize: 15,
       fontWeight: '700',
       color: colors.onBackground,
-    },
-    notifDot: {
-      position: 'absolute',
-      top: -2,
-      right: -2,
     },
     content: {
       paddingHorizontal: spacing.lg,

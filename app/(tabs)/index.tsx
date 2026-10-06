@@ -7,7 +7,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { spacing } from '../../theme/spacing';
 import type { ThemeColors } from '../../theme/colors';
 import { StatCard } from '../../components/StatCard';
-import { Badge } from '../../components/Badge';
 import { SidebarMenu } from '../../components/SidebarMenu';
 import { ScreenGradient } from '../../components/ScreenGradient';
 import { useApp } from '../../context/AppContext';
@@ -46,12 +45,6 @@ export default function Home() {
         <Pressable onPress={() => setSidebarOpen(true)} hitSlop={10} style={styles.topBarLeft}>
           <Ionicons name="menu" size={26} color={colors.onBackgroundIcon} />
           <Text style={styles.platformName}>My MediaXchange</Text>
-        </Pressable>
-        <Pressable onPress={() => router.push('/notifications')} hitSlop={10}>
-          <Ionicons name="notifications" size={26} color={colors.onBackgroundIcon} />
-          <View style={styles.notifDot}>
-            <Badge variant="dot" tone="red" size={8} />
-          </View>
         </Pressable>
       </View>
 
@@ -160,11 +153,6 @@ function createStyles(colors: ThemeColors) {
       fontSize: 15,
       fontWeight: '700',
       color: colors.onBackground,
-    },
-    notifDot: {
-      position: 'absolute',
-      top: -2,
-      right: -2,
     },
     greeting: {
       fontSize: 30,

@@ -63,7 +63,6 @@ export function SidebarMenu({ visible, onClose }: Props) {
   };
 
   const items: MenuItem[] = [
-    { id: 'notif', label: 'Notification', icon: 'notifications-outline', onPress: () => go('/notifications') },
     { id: 'help', label: 'Help & Support', icon: 'help-circle-outline', onPress: () => go('/help-support') },
     {
       id: 'rate',

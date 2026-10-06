@@ -47,7 +47,6 @@ export function ProfileContent() {
   };
 
   const items: MenuItem[] = [
-    { id: 'notif', label: 'Notification', icon: 'notifications-outline', onPress: () => router.push('/notifications') },
     { id: 'help', label: 'Help & Support', icon: 'help-circle-outline', onPress: () => router.push('/help-support') },
     { id: 'rate', label: 'Rate Us', icon: 'star-outline', onPress: () => setRateModalVisible(true) },
     { id: 'about', label: 'About MMX', icon: 'play-outline', onPress: () => router.push('/about') },
