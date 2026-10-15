@@ -121,21 +121,41 @@ export default function MonitorTaskDetail() {
     setPhotos((prev) =>
       prev.map((p) => (p.uploadStatus !== 'uploaded' ? { ...p, uploadStatus: 'uploading' } : p))
     );
-    try {
-      await uploadMonitorPhoto(cartMonitorId, pending, dayType, DEFAULT_REMARKS);
-      setPhotos((prev) =>
-        prev.map((p) => (p.uploadStatus === 'uploading' ? { ...p, uploadStatus: 'uploaded' } : p))
-      );
-      Alert.alert('Photo uploaded', 'Your monitoring photo has been submitted.', [
+
+    // POST /field/monitor/:cartMonitorId/photo takes one photo per request
+    // (singular "photo" in the path) — bundling several into one multipart
+    // call failed with a generic "Could not upload photo" error. Uploading
+    // sequentially lets multiple photos still go up, and one failure
+    // doesn't block the rest.
+    let succeeded = 0;
+    let lastError: string | null = null;
+    for (const photo of pending) {
+      try {
+        await uploadMonitorPhoto(cartMonitorId, [photo], dayType, DEFAULT_REMARKS);
+        succeeded += 1;
+        setPhotos((prev) =>
+          prev.map((p) => (p.uri === photo.uri ? { ...p, uploadStatus: 'uploaded' } : p))
+        );
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Please try again.';
+        setPhotos((prev) =>
+          prev.map((p) => (p.uri === photo.uri ? { ...p, uploadStatus: 'error' } : p))
+        );
+      }
+    }
+    setUploading(false);
+
+    if (succeeded === pending.length) {
+      Alert.alert('Photo uploaded', 'Your monitoring photo(s) have been submitted.', [
         { text: 'OK', onPress: () => router.back() },
       ]);
-    } catch (err) {
-      setPhotos((prev) =>
-        prev.map((p) => (p.uploadStatus === 'uploading' ? { ...p, uploadStatus: 'error' } : p))
+    } else if (succeeded > 0) {
+      Alert.alert(
+        'Some photos failed',
+        `${succeeded} of ${pending.length} uploaded. ${lastError ?? 'Please retry the rest.'}`
       );
-      Alert.alert('Upload failed', err instanceof Error ? err.message : 'Please try again.');
-    } finally {
-      setUploading(false);
+    } else {
+      Alert.alert('Upload failed', lastError ?? 'Please try again.');
     }
   };
 
