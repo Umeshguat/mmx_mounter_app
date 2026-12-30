@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, FlatList } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View, FlatList } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import type { ThemeColors } from '../theme/colors';
 import { Card } from '../components/Card';
+import { Dropdown } from '../components/Dropdown';
+import { GradientButton } from '../components/GradientButton';
 import { TextField } from '../components/TextField';
 import { ScreenHeader, useScreenHeaderHeight } from '../components/ScreenHeader';
 import { ScreenGradient } from '../components/ScreenGradient';
-import { getJobProviderWorklist, type JobProviderWorklistType } from '../services/api';
+import {
+  assignMounter,
+  getJobProviderWorklist,
+  getMounters,
+  type JobProviderWorklistType,
+} from '../services/api';
 
 const SEARCH_DEBOUNCE_MS = 400;
 
@@ -41,28 +49,113 @@ export default function JobProviderWorklist() {
   const [error, setError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const insets = useSafeAreaInsets();
+
+  // Multi-select: cart ids of unassigned tasks picked for bulk assignment.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [mounterOptions, setMounterOptions] = useState<{ id: string; name: string }[]>([]);
+  const [mountersError, setMountersError] = useState<string | null>(null);
+  const [mounter, setMounter] = useState<{ id: string; name: string } | null>(null);
+  const [assigning, setAssigning] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchInput), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    getMounters()
+      .then((list) => setMounterOptions(list.map((m) => ({ id: String(m.mounterId), name: m.mounterName }))))
+      .catch((err) => setMountersError(err instanceof Error ? err.message : 'Could not load mounters.'));
+  }, []);
+
+  const loadFirstPage = useCallback(() => {
+    if (!type || !vendorId) return;
+    setLoading(true);
+    setError(null);
+    getJobProviderWorklist(type, vendorId, 1, search)
+      .then((result) => {
+        setItems(result.items);
+        setCount(result.count);
+        setPage(result.page);
+        setTotalPages(result.totalPages);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not load worklist.'))
+      .finally(() => setLoading(false));
+  }, [type, vendorId, search]);
+
   useFocusEffect(
     useCallback(() => {
-      if (!type || !vendorId) return;
-      setLoading(true);
-      setError(null);
-      getJobProviderWorklist(type, vendorId, 1, search)
-        .then((result) => {
-          setItems(result.items);
-          setCount(result.count);
-          setPage(result.page);
-          setTotalPages(result.totalPages);
-        })
-        .catch((err) => setError(err instanceof Error ? err.message : 'Could not load worklist.'))
-        .finally(() => setLoading(false));
-    }, [type, vendorId, search])
+      loadFirstPage();
+    }, [loadFirstPage])
   );
+
+  // Clear the selection whenever the list is re-queried (search, refocus).
+  useEffect(() => {
+    setSelected(new Set());
+  }, [search]);
+
+  const selectableIds = useMemo(
+    () =>
+      items
+        .filter((item) => !fieldOf(item, ['mounter_name']))
+        .map((item) => fieldOf(item, ['cart_id', 'id']))
+        .filter((id): id is string => !!id),
+    [items]
+  );
+
+  // Drop ids that are no longer selectable (e.g. assigned elsewhere, list reloaded).
+  useEffect(() => {
+    setSelected((prev) => {
+      const allowed = new Set(selectableIds);
+      const next = new Set([...prev].filter((id) => allowed.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectableIds]);
+
+  const toggleSelected = (cartId: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(cartId)) next.delete(cartId);
+      else next.add(cartId);
+      return next;
+    });
+  };
+
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selected.has(id));
+  const toggleSelectAll = () => setSelected(allSelected ? new Set() : new Set(selectableIds));
+
+  const onBulkAssign = async () => {
+    if (!mounter || selected.size === 0) return;
+    setAssigning(true);
+    const ids = [...selected];
+    const failed: string[] = [];
+    let lastError = '';
+    // One request per task: the backend only exposes a single-cart assign endpoint.
+    for (const cartId of ids) {
+      try {
+        await assignMounter(cartId, mounter.id);
+      } catch (err) {
+        failed.push(cartId);
+        lastError = err instanceof Error ? err.message : 'Unknown error';
+      }
+    }
+    setAssigning(false);
+    const done = ids.length - failed.length;
+    setSelected(new Set(failed));
+    if (failed.length === 0) {
+      Alert.alert('Tasks assigned', `${done} task${done === 1 ? '' : 's'} assigned to ${mounter.name}.`);
+      setMounter(null);
+    } else {
+      Alert.alert(
+        'Some tasks were not assigned',
+        `${done} of ${ids.length} assigned to ${mounter.name}. ${failed.length} failed (still selected).\n\n${lastError}`
+      );
+    }
+    loadFirstPage();
+  };
+
+  const selectionMode = selected.size > 0;
 
   const loadMore = () => {
     if (!type || !vendorId || loadingMore || page >= totalPages) return;
@@ -99,11 +192,29 @@ export default function JobProviderWorklist() {
         <FlatList
           data={items}
           keyExtractor={(item, index) => fieldOf(item, ['cart_id', 'id']) ?? String(index)}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, selectionMode && { paddingBottom: 240 + insets.bottom }]}
+          extraData={selected}
           onEndReached={loadMore}
           onEndReachedThreshold={0.4}
           showsVerticalScrollIndicator={false}
-          ListHeaderComponent={<Text style={styles.countText}>{count} tasks</Text>}
+          ListHeaderComponent={
+            <View style={styles.listHeader}>
+              <Text style={styles.countText}>
+                {selectionMode ? `${selected.size} selected · ` : ''}
+                {count} tasks
+              </Text>
+              {selectableIds.length > 0 ? (
+                <Pressable onPress={toggleSelectAll} hitSlop={8} style={styles.selectAll}>
+                  <Ionicons
+                    name={allSelected ? 'checkbox' : 'square-outline'}
+                    size={18}
+                    color={colors.white}
+                  />
+                  <Text style={styles.selectAllText}>{allSelected ? 'Clear' : 'Select all'}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          }
           ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.primaryStart} /> : null}
           renderItem={({ item }) => {
             const title = fieldOf(item, ['media_name', 'title', 'campaignname', 'name']) ?? 'Untitled';
@@ -114,6 +225,8 @@ export default function JobProviderWorklist() {
             const mounterName = fieldOf(item, ['mounter_name']);
             const cartId = fieldOf(item, ['cart_id', 'id']);
             const isAssigned = !!mounterName;
+            const selectable = !isAssigned && !!cartId;
+            const isSelected = selectable && selected.has(cartId!);
 
             const detailLines = (
               [
@@ -125,10 +238,26 @@ export default function JobProviderWorklist() {
             ).filter((line): line is { text: string; bold: boolean } => line !== null);
 
             const row = (
-              <Card elevated padding={0} style={styles.row}>
-                <View style={styles.iconBadge}>
-                  <Ionicons name="document-text-outline" size={20} color={colors.primaryStart} />
-                </View>
+              <Card elevated padding={0} style={[styles.row, isSelected && styles.rowSelected]}>
+                {selectable ? (
+                  <Pressable
+                    onPress={() => toggleSelected(cartId!)}
+                    hitSlop={10}
+                    style={[styles.iconBadge, isSelected && styles.checkboxSelected]}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isSelected }}
+                  >
+                    <Ionicons
+                      name={isSelected ? 'checkmark' : 'square-outline'}
+                      size={isSelected ? 24 : 22}
+                      color={isSelected ? colors.white : colors.primaryStart}
+                    />
+                  </Pressable>
+                ) : (
+                  <View style={styles.iconBadge}>
+                    <Ionicons name="document-text-outline" size={20} color={colors.primaryStart} />
+                  </View>
+                )}
                 <View style={styles.info}>
                   <Text style={styles.title} numberOfLines={1}>
                     {title}
@@ -159,7 +288,10 @@ export default function JobProviderWorklist() {
             return (
               <Pressable
                 onPress={() =>
-                  isAssigned
+                  // While selecting, tapping an unassigned card toggles it instead of opening it.
+                  selectionMode && selectable
+                    ? toggleSelected(cartId)
+                    : isAssigned
                     ? router.push({ pathname: '/job-provider-task-detail', params: { cartId } })
                     : router.push({
                         pathname: '/assign-mounter',
@@ -179,6 +311,36 @@ export default function JobProviderWorklist() {
           ListEmptyComponent={<Text style={styles.emptyText}>No records found.</Text>}
         />
       )}
+
+      {selectionMode ? (
+        <Card elevated style={[styles.assignPanel, { paddingBottom: spacing.md + insets.bottom }]}>
+          <View style={styles.assignPanelHeader}>
+            <Text style={styles.assignPanelTitle}>
+              Assign {selected.size} task{selected.size === 1 ? '' : 's'}
+            </Text>
+            <Pressable onPress={() => setSelected(new Set())} hitSlop={8} disabled={assigning}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+          <Dropdown
+            icon="person-outline"
+            placeholder="Select mounter"
+            value={mounter}
+            options={mounterOptions}
+            onSelect={setMounter}
+            searchable
+          />
+          {mountersError ? <Text style={styles.panelErrorText}>{mountersError}</Text> : null}
+          <GradientButton
+            label={`Assign ${selected.size} Task${selected.size === 1 ? '' : 's'}`}
+            icon="checkmark"
+            onPress={onBulkAssign}
+            loading={assigning}
+            disabled={!mounter}
+            style={styles.assignButton}
+          />
+        </Card>
+      ) : null}
     </ScreenGradient>
   );
 }
@@ -206,10 +368,66 @@ function createStyles(colors: ThemeColors) {
       textAlign: 'center',
       paddingHorizontal: spacing.lg,
     },
+    listHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.md,
+    },
     countText: {
       fontSize: 14,
       color: colors.onBackgroundMuted,
-      marginBottom: spacing.md,
+    },
+    selectAll: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    selectAllText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.white,
+    },
+    rowSelected: {
+      borderWidth: 2,
+      borderColor: colors.primaryStart,
+    },
+    checkboxSelected: {
+      backgroundColor: colors.primaryStart,
+    },
+    assignPanel: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+    },
+    assignPanelHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+    },
+    assignPanelTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    cancelText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    panelErrorText: {
+      marginTop: spacing.xs,
+      fontSize: 13,
+      color: colors.danger,
+    },
+    assignButton: {
+      marginTop: spacing.md,
     },
     row: {
       flexDirection: 'row',

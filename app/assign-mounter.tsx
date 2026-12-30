@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import type { ThemeColors } from '../theme/colors';
 import { Card } from '../components/Card';
-import { Dropdown } from '../components/Dropdown';
-import { GradientButton } from '../components/GradientButton';
 import { ScreenHeader, useScreenHeaderHeight } from '../components/ScreenHeader';
 import { ScreenGradient } from '../components/ScreenGradient';
-import { assignMounter, getMounters, getTaskDetail } from '../services/api';
+import { getTaskDetail } from '../services/api';
 import { capitalizeFirst } from '../utils/format';
 
 const MEDIA_PHOTO_KEYS = ['media_photo', 'photo_url', 'image_url', 'media_image', 'media_photo_url'];
@@ -55,17 +53,7 @@ export default function AssignMounter() {
   const [task, setTask] = useState<Record<string, any> | null>(null);
   const [taskLoading, setTaskLoading] = useState(true);
 
-  const [mounterOptions, setMounterOptions] = useState<{ id: string; name: string }[]>([]);
-  const [mountersError, setMountersError] = useState<string | null>(null);
-  const [mounter, setMounter] = useState<{ id: string; name: string } | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [previewVisible, setPreviewVisible] = useState(false);
-
-  useEffect(() => {
-    getMounters()
-      .then((list) => setMounterOptions(list.map((m) => ({ id: String(m.mounterId), name: m.mounterName }))))
-      .catch((err) => setMountersError(err instanceof Error ? err.message : 'Could not load mounters.'));
-  }, []);
 
   useEffect(() => {
     if (!cartId) {
@@ -78,23 +66,6 @@ export default function AssignMounter() {
       .catch(() => {})
       .finally(() => setTaskLoading(false));
   }, [cartId]);
-
-  const canSubmit = !!cartId && !!mounter;
-
-  const onAssign = async () => {
-    if (!canSubmit || !mounter || !cartId) return;
-    setSubmitting(true);
-    try {
-      await assignMounter(cartId, mounter.id);
-      Alert.alert('Task assigned', `${title ?? 'This task'} has been assigned to ${mounter.name}.`, [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
-    } catch (err) {
-      Alert.alert('Could not assign mounter', err instanceof Error ? err.message : 'Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const displayTitle = task?.media_name ?? title ?? `Cart #${cartId}`;
   const mediaPhoto = fieldOf(task, MEDIA_PHOTO_KEYS);
@@ -142,30 +113,6 @@ export default function AssignMounter() {
           ))}
         </Card>
       )}
-
-      <Card tint="muted" style={styles.section}>
-        <View style={styles.fieldLast}>
-          <Text style={styles.fieldLabel}>{headerTitle}</Text>
-          <Dropdown
-            icon="person-outline"
-            placeholder="Select mounter"
-            value={mounter}
-            options={mounterOptions}
-            onSelect={setMounter}
-            searchable
-          />
-          {mountersError ? <Text style={styles.errorText}>{mountersError}</Text> : null}
-        </View>
-      </Card>
-
-      <GradientButton
-        label="Assign Task"
-        icon="checkmark"
-        onPress={onAssign}
-        loading={submitting}
-        disabled={!canSubmit}
-        style={styles.submitButton}
-      />
       </ScrollView>
       </KeyboardAvoidingView>
 
@@ -221,9 +168,6 @@ function createStyles(colors: ThemeColors) {
       justifyContent: 'center',
       marginBottom: spacing.md,
     },
-    section: {
-      marginBottom: spacing.lg,
-    },
     taskTitle: {
       fontSize: 19,
       fontWeight: '800',
@@ -252,23 +196,6 @@ function createStyles(colors: ThemeColors) {
       fontWeight: '600',
       color: colors.text,
       textAlign: 'right',
-    },
-    fieldLast: {
-      marginBottom: 0,
-    },
-    errorText: {
-      marginTop: spacing.xs,
-      fontSize: 13,
-      color: colors.danger,
-    },
-    fieldLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    submitButton: {
-      marginTop: spacing.md,
     },
     previewBackdrop: {
       flex: 1,

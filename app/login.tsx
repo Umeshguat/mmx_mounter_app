@@ -22,7 +22,7 @@ import { useApp } from '../context/AppContext';
 import { ScreenGradient } from '../components/ScreenGradient';
 
 const LOGIN_TYPE_OPTIONS = [
-  { id: '12', name: 'Other Vendor' },
+  { id: '12', name: 'Job Provider' },
   { id: '13', name: 'Mounter' },
   { id: '12', name: 'Monitor' },
 ];
