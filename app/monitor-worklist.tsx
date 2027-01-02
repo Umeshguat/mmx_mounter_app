@@ -164,7 +164,12 @@ export default function MonitorWorklist() {
                   cartId &&
                   router.push({
                     pathname: '/monitor-task-detail',
-                    params: { cartId, cartMonitorId: cartMonitorId ?? cartId },
+                    params: {
+                      cartId,
+                      cartMonitorId: cartMonitorId ?? cartId,
+                      // Opened from the End Date list: preselect the end-date photo type.
+                      ...(type === 'end_date' ? { photoType: '1' } : {}),
+                    },
                   })
                 }
               >

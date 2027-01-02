@@ -75,6 +75,16 @@ export default function Home() {
             }
           />
           <StatCard
+            label="Pending Mounting"
+            value={stats?.pendingWorkCount ?? 0}
+            icon="time-outline"
+            background={colors.cardPurple}
+            iconColor={colors.cardPurpleIcon}
+            onPress={() =>
+              router.push({ pathname: '/mounter-worklist', params: { type: 'pending', label: 'Pending Mounting' } })
+            }
+          />
+          <StatCard
             label="Mounting Removal"
             value={stats?.mountingRemovalCount ?? 0}
             icon="desktop-outline"
@@ -84,6 +94,19 @@ export default function Home() {
               router.push({
                 pathname: '/mounter-worklist',
                 params: { type: 'mounting_removal', label: 'Mounting Removal' },
+              })
+            }
+          />
+          <StatCard
+            label="Pending Mounting Removal"
+            value={stats?.pendingMountingRemovalCount ?? 0}
+            icon="alert-circle-outline"
+            background={colors.cardRed}
+            iconColor={colors.cardRedIcon}
+            onPress={() =>
+              router.push({
+                pathname: '/mounter-worklist',
+                params: { type: 'pending_mounting_removal', label: 'Pending Mounting Removal' },
               })
             }
           />

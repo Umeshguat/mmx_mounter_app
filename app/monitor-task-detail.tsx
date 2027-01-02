@@ -9,14 +9,14 @@ import { Card } from '../components/Card';
 import { ImagesList, type PickedImage } from '../components/ImagesList';
 import { ScreenHeader, useScreenHeaderHeight } from '../components/ScreenHeader';
 import { ScreenGradient } from '../components/ScreenGradient';
-import { getTaskDetail, uploadMonitorPhoto, type DayType } from '../services/api';
+import { getTaskDetail, isTruthyFlag, uploadMonitorPhoto, type DayType, type MonitorPhotoType } from '../services/api';
 import { capitalizeFirst } from '../utils/format';
 
 const MEDIA_PHOTO_KEYS = ['media_photo', 'photo_url', 'image_url', 'media_image', 'media_photo_url'];
 const LOCATION_KEYS = ['location', 'address', 'site_location', 'site_address'];
 // Arrays of {photo_id, image_url}-shaped objects — rendered as thumbnail
 // strips below, same treatment as the mounter's task-detail.tsx screen.
-const PHOTO_ARRAY_KEYS = ['mounting_photos', 'removal_photos'];
+const PHOTO_ARRAY_KEYS = ['mounting_photos', 'removal_photos', 'end_date_photos'];
 
 // Pulls a usable image URL out of whatever shape the API sends a photo
 // object in ({image_url}/{imageUrl}/{url}, or a bare string URL).
@@ -55,6 +55,17 @@ function fieldOf(task: Record<string, any> | null, keys: string[]): string | und
 }
 
 const DEFAULT_REMARKS = 'Monitored via mobile app';
+const END_DATE_KEYS = ['end_date', 'display_endate', 'display_end_date'];
+
+// Parses YYYY-MM-DD or DD-MM-YYYY (with - or /) to a local-midnight Date.
+function parseApiDate(value: string | undefined): Date | null {
+  if (!value) return null;
+  const ymd = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (ymd) return new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+  const dmy = value.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmy) return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+  return null;
+}
 
 export default function MonitorTaskDetail() {
   const { colors } = useTheme();
@@ -64,9 +75,10 @@ export default function MonitorTaskDetail() {
   // cartMonitorId is for POST /field/monitor/:cartMonitorId/photo, which is
   // a different id (the monitor-assignment row's own id, not the task's
   // cart_id) — falls back to cartId if the worklist row didn't have one.
-  const { cartId, cartMonitorId: cartMonitorIdParam } = useLocalSearchParams<{
+  const { cartId, cartMonitorId: cartMonitorIdParam, photoType: photoTypeParam } = useLocalSearchParams<{
     cartId: string;
     cartMonitorId?: string;
+    photoType?: string;
   }>();
   const cartMonitorId = cartMonitorIdParam ?? cartId;
 
@@ -108,6 +120,17 @@ export default function MonitorTaskDetail() {
     return hour >= 6 && hour < 18 ? 0 : 1;
   });
 
+  // End-date photo: only allowed once the media's end date has arrived (the
+  // backend enforces this too). An unparseable date leaves it to the server.
+  const endDateValue = fieldOf(task, END_DATE_KEYS);
+  const endDate = parseApiDate(endDateValue);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const endDateReached = !endDate || today >= endDate;
+  const endDatePhotoUploaded = isTruthyFlag(task?.end_date_photo_uploaded);
+  const [photoTypeChoice, setPhotoTypeChoice] = useState<MonitorPhotoType>(photoTypeParam === '1' ? 1 : 0);
+  const photoType: MonitorPhotoType = photoTypeChoice === 1 && endDateReached ? 1 : 0;
+
   const onAddPhoto = (image: PickedImage) => {
     setPhotos((prev) => [...prev, image]);
   };
@@ -131,7 +154,13 @@ export default function MonitorTaskDetail() {
     let lastError: string | null = null;
     for (const photo of pending) {
       try {
-        await uploadMonitorPhoto(cartMonitorId, [photo], dayType, DEFAULT_REMARKS);
+        await uploadMonitorPhoto(
+          cartMonitorId,
+          [photo],
+          dayType,
+          photoType === 1 ? 'End date photo via mobile app' : DEFAULT_REMARKS,
+          photoType
+        );
         succeeded += 1;
         setPhotos((prev) =>
           prev.map((p) => (p.uri === photo.uri ? { ...p, uploadStatus: 'uploaded' } : p))
@@ -146,7 +175,10 @@ export default function MonitorTaskDetail() {
     setUploading(false);
 
     if (succeeded === pending.length) {
-      Alert.alert('Photo uploaded', 'Your monitoring photo(s) have been submitted.', [
+      Alert.alert(
+        'Photo uploaded',
+        photoType === 1 ? 'Your end date photo(s) have been submitted.' : 'Your monitoring photo(s) have been submitted.',
+        [
         { text: 'OK', onPress: () => router.back() },
       ]);
     } else if (succeeded > 0) {
@@ -210,6 +242,47 @@ export default function MonitorTaskDetail() {
               </ScrollView>
             </Card>
           ))}
+
+          <Card tint="muted" style={styles.section}>
+            <Text style={styles.photoGroupLabel}>Photo Type</Text>
+            <View style={styles.dayTypeRow}>
+              <Pressable
+                style={[styles.dayTypeOption, photoType === 0 && styles.dayTypeOptionActive]}
+                onPress={() => setPhotoTypeChoice(0)}
+              >
+                <Ionicons
+                  name="camera-outline"
+                  size={16}
+                  color={photoType === 0 ? colors.white : colors.textMuted}
+                />
+                <Text style={[styles.dayTypeText, photoType === 0 && styles.dayTypeTextActive]}>Monitoring</Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.dayTypeOption,
+                  photoType === 1 && styles.dayTypeOptionActive,
+                  !endDateReached && styles.dayTypeOptionDisabled,
+                ]}
+                onPress={() => setPhotoTypeChoice(1)}
+                disabled={!endDateReached}
+              >
+                <Ionicons
+                  name="flag-outline"
+                  size={16}
+                  color={photoType === 1 ? colors.white : colors.textMuted}
+                />
+                <Text style={[styles.dayTypeText, photoType === 1 && styles.dayTypeTextActive]}>End Date</Text>
+              </Pressable>
+            </View>
+            {endDatePhotoUploaded ? (
+              <View style={styles.endDateStatus}>
+                <Ionicons name="checkmark-circle" size={16} color={colors.success} />
+                <Text style={[styles.endDateStatusText, { color: colors.success }]}>End date photo uploaded</Text>
+              </View>
+            ) : !endDateReached ? (
+              <Text style={styles.endDateHint}>End date photo can be uploaded from {endDateValue}.</Text>
+            ) : null}
+          </Card>
 
           <Card tint="muted" style={styles.section}>
             <Text style={styles.photoGroupLabel}>Photo Time</Text>
@@ -359,6 +432,24 @@ function createStyles(colors: ThemeColors) {
     dayTypeOptionActive: {
       backgroundColor: colors.primaryStart,
       borderColor: colors.primaryStart,
+    },
+    dayTypeOptionDisabled: {
+      opacity: 0.4,
+    },
+    endDateStatus: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    endDateStatusText: {
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    endDateHint: {
+      marginTop: spacing.sm,
+      fontSize: 13,
+      color: colors.textMuted,
     },
     dayTypeText: {
       fontSize: 14,

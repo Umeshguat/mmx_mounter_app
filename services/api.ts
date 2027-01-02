@@ -606,6 +606,7 @@ export async function completeTask(
 export type MonitorDashboardResult = {
   todayCount: number;
   pendingCount: number;
+  endDateCount: number;
 };
 
 export async function getMonitorDashboard(): Promise<MonitorDashboardResult> {
@@ -627,10 +628,11 @@ export async function getMonitorDashboard(): Promise<MonitorDashboardResult> {
   return {
     todayCount: returndata.today_count ?? 0,
     pendingCount: returndata.pending_count ?? 0,
+    endDateCount: returndata.end_date_count ?? 0,
   };
 }
 
-export type MonitorWorklistType = 'today' | 'pending';
+export type MonitorWorklistType = 'today' | 'pending' | 'end_date';
 
 export type MonitorWorklistResult = {
   items: any[];
@@ -679,6 +681,11 @@ export async function getMonitorWorklist(
   };
 }
 
+// Backends send booleans as true/false, 1/0 or "1"/"0".
+export function isTruthyFlag(value: unknown): boolean {
+  return value === true || value === 1 || value === '1' || value === 'true';
+}
+
 export type MonitorPhotoUpload = {
   uri: string;
 };
@@ -692,6 +699,10 @@ export type MonitorPhotoUploadResult = {
 // the day or at night (relevant for lit media like LED/night-light boards).
 export type DayType = 0 | 1;
 
+// Server-required on monitor photo upload: 0 = regular monitoring photo,
+// 1 = end-date photo (backend only accepts 1 on/after the display end date).
+export type MonitorPhotoType = 0 | 1;
+
 /**
  * Uploads one or more photos for a monitor task. Matches
  * POST /field/monitor/:cartMonitorId/photo.
@@ -700,7 +711,8 @@ export async function uploadMonitorPhoto(
   cartMonitorId: string | number,
   photos: MonitorPhotoUpload[],
   dayType: DayType,
-  remarks?: string
+  remarks?: string,
+  photoType: MonitorPhotoType = 0
 ): Promise<MonitorPhotoUploadResult> {
   const authHeaders = await getAuthHeaders();
 
@@ -711,6 +723,7 @@ export async function uploadMonitorPhoto(
   try {
     const form = new FormData();
     form.append('day_type', String(dayType));
+    form.append('photo_type', String(photoType));
     if (remarks) form.append('remarks', remarks);
     await appendTaskPhotos(form, 'photo', photos);
 
@@ -742,6 +755,7 @@ export async function uploadMonitorPhoto(
 export type MonitorUploadedPhotoEntry = {
   photoId: number;
   dayType: string;
+  photoType?: string;
   imageUrl: string;
   remarks?: string;
   addedOn?: string;
@@ -769,6 +783,7 @@ export type MonitorUploadedTask = {
   clientName?: string;
   lightType?: string;
   uploadOn?: string;
+  endDatePhotoUploaded?: boolean;
   photos: MonitorUploadedPhotoEntry[];
 };
 
@@ -821,9 +836,11 @@ export async function getMonitorUploadedPhotos(
     clientName: item.client_name,
     lightType: item.light_type,
     uploadOn: item.upload_on,
+    endDatePhotoUploaded: item.end_date_photo_uploaded === undefined ? undefined : isTruthyFlag(item.end_date_photo_uploaded),
     photos: (item.photos ?? []).map((p: any) => ({
       photoId: p.photo_id,
       dayType: p.day_type,
+      photoType: p.photo_type !== undefined && p.photo_type !== null ? String(p.photo_type) : undefined,
       imageUrl: p.image_url,
       remarks: p.remarks,
       addedOn: p.added_on,

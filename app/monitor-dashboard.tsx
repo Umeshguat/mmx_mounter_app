@@ -40,6 +40,8 @@ export default function MonitorDashboard() {
   const startDate = DEFAULT_START_DATE;
   const endDate = useMemo(() => new Date(), []);
   const [todayCount, setTodayCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [endDateCount, setEndDateCount] = useState(0);
   const [worklistCount, setWorklistCount] = useState(0);
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState<string | null>(null);
@@ -58,6 +60,8 @@ export default function MonitorDashboard() {
         .then(([dashboard, worklist]) => {
           if (dashboard.status === 'fulfilled') {
             setTodayCount(dashboard.value.todayCount);
+            setPendingCount(dashboard.value.pendingCount);
+            setEndDateCount(dashboard.value.endDateCount);
           }
           if (worklist.status === 'fulfilled') {
             setWorklistCount(worklist.value.count);
@@ -112,6 +116,32 @@ export default function MonitorDashboard() {
                     router.push({
                       pathname: '/monitor-worklist',
                       params: { type: 'today', label: 'Today' },
+                    })
+                  }
+                />
+                <StatCard
+                  label="Pending Work"
+                  value={pendingCount}
+                  icon="time-outline"
+                  background={colors.cardOrange}
+                  iconColor={colors.cardOrangeIcon}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/monitor-worklist',
+                      params: { type: 'pending', label: 'Pending Work' },
+                    })
+                  }
+                />
+                <StatCard
+                  label="End Date Photos"
+                  value={endDateCount}
+                  icon="flag-outline"
+                  background={colors.cardRed}
+                  iconColor={colors.cardRedIcon}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/monitor-worklist',
+                      params: { type: 'end_date', label: 'End Date Photos' },
                     })
                   }
                 />

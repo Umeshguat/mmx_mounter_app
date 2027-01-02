@@ -129,6 +129,11 @@ export default function MonitorUploadedPhotos() {
                       onPress={() => setPreview({ urls: item.photos.map((p) => p.imageUrl), index })}
                     >
                       <Image source={{ uri: photo.imageUrl }} style={styles.thumb} resizeMode="cover" />
+                      {photo.photoType === '1' ? (
+                        <View style={styles.endDateTag}>
+                          <Text style={styles.endDateTagText}>End Date</Text>
+                        </View>
+                      ) : null}
                     </Pressable>
                   ))}
                 </ScrollView>
@@ -306,6 +311,22 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.border,
+    },
+    endDateTag: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingVertical: 2,
+      backgroundColor: colors.danger,
+      borderBottomLeftRadius: radius.md,
+      borderBottomRightRadius: radius.md,
+      alignItems: 'center',
+    },
+    endDateTagText: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.white,
     },
     emptyCard: {
       marginTop: spacing.xl,
